@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pion/stun/v2"
+	"github.com/pion/stun/v3"
 )
 
 const (
@@ -195,8 +195,8 @@ func (p *rfc5780Probe) roundTrip(ctx context.Context, request *stun.Message, des
 			}
 			return nil, err
 		}
-		response := &stun.Message{Raw: append([]byte(nil), buffer[:read]...)}
-		if err := response.Decode(); err != nil {
+		response, err := decodeSTUNResponse(append([]byte(nil), buffer[:read]...))
+		if err != nil {
 			continue
 		}
 		if response.TransactionID != request.TransactionID {

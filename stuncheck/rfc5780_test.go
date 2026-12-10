@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/oneclickvirt/gostun/model"
-	"github.com/pion/stun/v2"
+	"github.com/pion/stun/v3"
 )
 
 type fixtureBehavior string

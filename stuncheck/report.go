@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/oneclickvirt/gostun/model"
-	"github.com/pion/stun/v2"
+	"github.com/pion/stun/v3"
 )
 
 // CapabilityStatus is used for capabilities and for the overall outcome of a
@@ -587,8 +587,8 @@ func probeBindingAndHairpinMetadata(ctx context.Context, server, family string, 
 		}
 		return localAddress, "", CapabilityError, false, err
 	}
-	response := &stun.Message{Raw: append([]byte(nil), buffer[:read]...)}
-	if err := response.Decode(); err != nil {
+	response, err := decodeSTUNResponse(append([]byte(nil), buffer[:read]...))
+	if err != nil {
 		return localAddress, "", CapabilityError, false, err
 	}
 	var mapped stun.XORMappedAddress

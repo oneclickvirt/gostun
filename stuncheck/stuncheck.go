@@ -1,6 +1,7 @@
 package stuncheck
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -8,7 +9,7 @@ import (
 	"time"
 
 	"github.com/oneclickvirt/gostun/model"
-	"github.com/pion/stun/v2"
+	"github.com/pion/stun/v3"
 )
 
 // From https://github.com/pion/stun/blob/master/cmd/stun-nat-behaviour/main.go
@@ -225,6 +226,27 @@ func MappingTestsRFC3489(addrStr string) error {
 	return nil
 }
 
+// decodeSTUNResponse ignores the reserved first byte of the address attributes
+// used by NAT discovery (RFC 8489 §§14.1–14.2). The Pion v3 decoder still reads
+// it as part of the family; normalize the parsed value without altering the packet.
+func decodeSTUNResponse(raw []byte) (*stun.Message, error) {
+	message := &stun.Message{Raw: raw}
+	if err := message.Decode(); err != nil {
+		return nil, err
+	}
+	for i := range message.Attributes {
+		attr := &message.Attributes[i]
+		switch attr.Type {
+		case stun.AttrXORMappedAddress, stun.AttrMappedAddress, stun.AttrOtherAddress, stun.AttrResponseOrigin:
+			if len(attr.Value) > 0 && attr.Value[0] != 0 {
+				attr.Value = bytes.Clone(attr.Value)
+				attr.Value[0] = 0
+			}
+		}
+	}
+	return message, nil
+}
+
 func parse(msg *stun.Message) (ret struct {
 	xorAddr    *stun.XORMappedAddress
 	otherAddr  *stun.OtherAddress
@@ -394,10 +416,7 @@ func listen(conn *net.UDPConn) (messages chan *stun.Message) {
 			if model.EnableLoger {
 				model.Log.Infof("Response from %v: (%v bytes)", addr, n)
 			}
-			buf = buf[:n]
-			m := new(stun.Message)
-			m.Raw = buf
-			err = m.Decode()
+			m, err := decodeSTUNResponse(buf[:n])
 			if err != nil {
 				if model.EnableLoger {
 					model.Log.Infof("Error decoding message: %v", err)

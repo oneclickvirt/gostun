@@ -1,6 +1,7 @@
 package stuncheck
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net"
@@ -8,7 +9,7 @@ import (
 	"time"
 
 	"github.com/oneclickvirt/gostun/model"
-	"github.com/pion/stun/v2"
+	"github.com/pion/stun/v3"
 )
 
 func TestBuildNATReportPortPreservation(t *testing.T) {
@@ -26,6 +27,48 @@ func TestBuildNATReportPortPreservation(t *testing.T) {
 	report = BuildNATReport("", "[2001:db8::1]:12345", "[2001:db8::2]:54321", "", nil)
 	if report.PortPreservation != CapabilityUnavailable || report.Hairpin != CapabilityUnsupported {
 		t.Fatalf("unexpected IPv6 report: %+v", report)
+	}
+}
+
+func TestDecodeSTUNResponseIgnoresReservedAddressByte(t *testing.T) {
+	for _, literal := range []string{"192.0.2.1", "2001:db8::1"} {
+		t.Run(literal, func(t *testing.T) {
+			ip := net.ParseIP(literal)
+			want := (&net.UDPAddr{IP: ip, Port: 3478}).String()
+			wire := stun.MustBuild(stun.TransactionID, stun.BindingSuccess,
+				&stun.XORMappedAddress{IP: ip, Port: 3478},
+				&stun.MappedAddress{IP: ip, Port: 3478},
+				&stun.OtherAddress{IP: ip, Port: 3478},
+				&stun.ResponseOrigin{IP: ip, Port: 3478})
+			for _, attr := range wire.Attributes {
+				attr.Value[0] = 0xa5
+			}
+			if err := stun.Fingerprint.AddTo(wire); err != nil {
+				t.Fatal(err)
+			}
+
+			original := bytes.Clone(wire.Raw)
+			decoded, err := decodeSTUNResponse(wire.Raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := stun.Fingerprint.Check(decoded); err != nil || !bytes.Equal(decoded.Raw, original) {
+				t.Fatalf("decoder altered the wire packet: %v", err)
+			}
+
+			type addressGetter interface {
+				stun.Getter
+				fmt.Stringer
+			}
+			for _, address := range []addressGetter{
+				new(stun.XORMappedAddress), new(stun.MappedAddress),
+				new(stun.OtherAddress), new(stun.ResponseOrigin),
+			} {
+				if err := address.GetFrom(decoded); err != nil || address.String() != want {
+					t.Fatalf("%T = %s, want %s: %v", address, address, want, err)
+				}
+			}
+		})
 	}
 }
 
